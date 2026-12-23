@@ -30,12 +30,13 @@ on for the duration of one CLI run.
 Other knobs
 -----------
 * ``ANTHROPIC_API_KEY`` — required when the gate is on. Missing key →
-  the function returns ``None`` and prints a one-line warning to stderr
-  (in DEBUG mode); it never raises.
+  the function returns ``None`` and prints a one-line warning to stderr;
+  it never raises.
 * ``ARCH_LW_LLM_MODEL`` — model id override. Defaults to
   ``"claude-haiku-5-5"``, the cheapest current Claude (Haiku 3.5 is
-  retired). Override e.g. to ``"claude-sonnet-5-5"`` if the spike shows
-  Haiku underperforming.
+  retired). Override e.g. to ``"claude-sonnet-5"`` if the spike shows
+  Haiku underperforming. The model must accept a forced ``tool_choice``;
+  Sonnet 5.5+, Opus 5.5+ and Fable 5.1+ reject it with a 400.
 * ``ARCH_LW_DEBUG`` — when ``"1"``, prints the actual cost of every
   call (input + output tokens × current price card) to stderr.
 
@@ -75,6 +76,8 @@ import sys
 from typing import Any
 
 from shapely.geometry import LineString
+
+from .safety import terminal_safe
 
 # ----------------------------------------------------------------------------- #
 # Configuration constants
@@ -220,7 +223,8 @@ def infer_closing_plan(
     Notes
     -----
     Side effects: in DEBUG mode (``ARCH_LW_DEBUG=1``) prints the model
-    id, token counts, and computed cost to stderr. Otherwise silent.
+    id, token counts, and computed cost to stderr. Once the user has opted
+    in, every failure prints a one-line warning; otherwise silent.
     """
     # Every call path, including an injected test/provider client, must carry
     # immutable explicit consent. A provider object is not consent.
@@ -238,7 +242,7 @@ def infer_closing_plan(
         try:
             import anthropic  # type: ignore[import-not-found]
         except ImportError:
-            _debug(
+            _warn(
                 "anthropic SDK not installed; install with `pip install "
                 "arch-line-weights[llm]` to enable the LLM rescue rung"
             )
@@ -246,13 +250,13 @@ def infer_closing_plan(
 
         api_key = os.environ.get(ANTHROPIC_API_KEY_ENV)
         if not api_key:
-            _debug(f"{ANTHROPIC_API_KEY_ENV} not set; skipping LLM rescue rung for layer {layer_name!r}")
+            _warn(f"{ANTHROPIC_API_KEY_ENV} not set; skipping LLM rescue rung for layer {layer_name!r}")
             return None
 
         try:
             client = anthropic.Anthropic(api_key=api_key)
         except Exception as exc:  # pragma: no cover — unreachable on real SDK
-            _debug(f"failed to construct Anthropic client: {exc}")
+            _warn(f"failed to construct Anthropic client: {exc}")
             return None
 
     # Truncate to the configured cap. We trust upstream pre-filters to
@@ -280,16 +284,16 @@ def infer_closing_plan(
             messages=[{"role": "user", "content": user_message}],
         )
     except Exception as exc:
-        _debug(f"LLM call failed for layer {layer_name!r}: {exc}")
+        _warn(f"LLM call to {resolved_model} failed for layer {layer_name!r}: {exc}")
         return None
 
     plan = _extract_tool_input(resp)
     if plan is None:
-        _debug(f"LLM response had no parseable tool_use block for {layer_name!r}")
+        _warn(f"LLM response had no parseable tool_use block for {layer_name!r}")
         return None
 
     if not _validate_plan_schema(plan, n_anchors=len(truncated)):
-        _debug(f"LLM plan failed schema validation for {layer_name!r}: {plan!r}")
+        _warn(f"LLM plan failed schema validation for {layer_name!r}: {plan!r}")
         return None
 
     _maybe_log_cost(resp, resolved_model)
@@ -509,10 +513,9 @@ def _maybe_log_cost(response: Any, model: str) -> None:
     )
 
 
-def _debug(msg: str) -> None:
-    """Print a debug message to stderr in DEBUG mode; silent otherwise."""
-    if os.environ.get(DEBUG_ENV, "0") == "1":
-        print(f"[arch-lw llm] {msg}", file=sys.stderr)
+def _warn(msg: str) -> None:
+    """Tell a user who opted in that the rung could not run. Never silent."""
+    print(f"[arch-lw llm] warning: {terminal_safe(msg)}", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- #

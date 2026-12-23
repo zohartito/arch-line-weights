@@ -1819,6 +1819,7 @@ def poche_cmd(
             use_alpha_shape=alpha_shape,
             bridge_strategy=bridge_strategy,
             geometry_report_path=str(geometry_json) if geometry_json else None,
+            llm_external_consent=llm_fallback,
         )
     except Exception as exc:
         if report_path is not None:

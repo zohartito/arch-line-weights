@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- `--llm-fallback` no longer fails silently: a missing SDK or API key, a failed model call or an unusable
+  answer now prints a one-line warning without debug mode.
+- `arch-lw poche --llm-fallback` now reaches the model. It announced the step but never passed on the user's consent.
 - ALW-29: format the later audit tests with the locked Ruff version so the contributor formatting check passes.
 - ALW-44: build docs with read-only permissions and publish the built artifact, including `.nojekyll`, to `gh-pages` in a separate job that does not check out or run repository code.
 
