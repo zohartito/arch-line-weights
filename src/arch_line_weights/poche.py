@@ -1834,31 +1834,38 @@ end run"""
     subprocess.run(["osascript", "-e", applescript, "--", jsx_path], check=True, timeout=timeout + 60)
 
 
-def _osascript_open(path: str, timeout: int = 1800) -> None:
-    """Open `path` in Illustrator, leaving every other open drawing alone.
+def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
+    """Open `path` fresh in Illustrator, leaving every other open drawing alone.
 
-    If `path` itself is already open with unsaved changes, stop: poché would
-    otherwise be drawn into that unsaved copy.
+    Only `path` and `own_paths` (the output of an earlier run) are closed first, and
+    only without unsaved changes. If either has some, stop before touching anything.
     """
     applescript = f"""on run argv
     set target_file to POSIX file (item 1 of argv)
     with timeout of {timeout} seconds
         tell application "Adobe Illustrator"
             activate
-            repeat with open_doc in documents
-                set same_file to false
-                try
-                    set same_file to ((file path of open_doc) as text) is (target_file as text)
-                end try
-                if same_file and (modified of open_doc) then
-                    error "This drawing is open in Illustrator with unsaved changes. Save or close it, then run poche again."
-                end if
+            set own_files to {{}}
+            repeat with own_path in argv
+                set end of own_files to (POSIX file (contents of own_path)) as text
+            end repeat
+            repeat with closing in {{false, true}}
+                repeat with i from (count documents) to 1 by -1
+                    set open_file to ""
+                    try
+                        set open_file to (file path of document i) as text
+                    end try
+                    if own_files contains open_file then
+                        if modified of document i then error "The drawing or its poche output is open in Illustrator with unsaved changes. Save or close it, then run poche again."
+                        if contents of closing then close document i saving no
+                    end if
+                end repeat
             end repeat
             open target_file
         end tell
     end timeout
 end run"""
-    subprocess.run(["osascript", "-e", applescript, "--", path], check=True, timeout=timeout + 60)
+    subprocess.run(["osascript", "-e", applescript, "--", path, *own_paths], check=True, timeout=timeout + 60)
 
 
 def _hatch_lines_for_layer(
@@ -1946,7 +1953,7 @@ def apply_poche(
             os.unlink(f)
 
     # 1. Open source
-    _osascript_open(src)
+    _osascript_open(src, dst)
     time.sleep(2)
 
     # 2. Dump geometry

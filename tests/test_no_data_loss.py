@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from unittest.mock import patch
@@ -21,18 +20,36 @@ from arch_line_weights.visual_check import build_visual_check_summary
 
 def _open_script() -> str:
     with patch("subprocess.run") as run:
-        _osascript_open("/tmp/section.ai")
+        _osascript_open("/tmp/section.ai", "/tmp/section POCHE.ai")
+    assert run.call_args.args[0][-3:] == ["--", "/tmp/section.ai", "/tmp/section POCHE.ai"]
     return run.call_args.args[0][2]
 
 
-def test_poche_never_closes_a_drawing() -> None:
-    assert not re.search(r"^\s*close\b", _open_script(), re.MULTILINE)
-
-
-def test_poche_stops_when_its_own_drawing_has_unsaved_changes() -> None:
+def test_poche_never_closes_someone_elses_or_unsaved_drawing() -> None:
     script = _open_script()
-    check = script.index("modified of")
-    assert check < script.index("error ") < script.index("open target_file")
+    assert "close every" not in script
+    assert script.count("close document") == 1
+    # Own files only, then the unsaved check, then the close, then the open.
+    steps = (
+        "own_files contains open_file",
+        "if modified of document i then error",
+        "close document i",
+        "open target_file",
+    )
+    assert [script.index(step) for step in steps] == sorted(script.index(step) for step in steps)
+
+
+@pytest.mark.parametrize("option", ["--report", "--geometry-json"])
+def test_poche_refuses_a_report_path_that_is_the_drawing(tmp_path, option: str) -> None:
+    src = tmp_path / "section.ai"
+    _drawing(src, b"0 0 0 RG 0 0 m 10 10 l S", native=True)
+    before = src.read_bytes()
+
+    with patch("arch_line_weights.cli.apply_poche", side_effect=RuntimeError("stopped")):
+        result = CliRunner().invoke(cli, ["poche", str(src), option, str(src)])
+
+    assert "must differ" in result.output
+    assert src.read_bytes() == before
 
 
 @pytest.mark.skipif(shutil.which("osacompile") is None, reason="AppleScript compiler is macOS only")

@@ -1803,6 +1803,10 @@ def poche_cmd(
     input_diag = _require_supported_input(src, "poche")
     resolved_output = output if output else _default_poche_output_path(src)
     out = str(resolved_output)
+    try:
+        ensure_distinct_paths(src, resolved_output, report_path, geometry_json, overrides_path)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
     over = str(overrides_path) if overrides_path else None
     if source != Source.AUTO.value:
         click.echo(f"# layer-source: {source} (forced)", err=True)
