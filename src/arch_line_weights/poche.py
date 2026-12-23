@@ -1835,14 +1835,25 @@ end run"""
 
 
 def _osascript_open(path: str, timeout: int = 1800) -> None:
+    """Open `path` in Illustrator, leaving every other open drawing alone.
+
+    If `path` itself is already open with unsaved changes, stop: poché would
+    otherwise be drawn into that unsaved copy.
+    """
     applescript = f"""on run argv
     set target_file to POSIX file (item 1 of argv)
     with timeout of {timeout} seconds
         tell application "Adobe Illustrator"
             activate
-            try
-                close every document saving no
-            end try
+            repeat with open_doc in documents
+                set same_file to false
+                try
+                    set same_file to ((file path of open_doc) as text) is (target_file as text)
+                end try
+                if same_file and (modified of open_doc) then
+                    error "This drawing is open in Illustrator with unsaved changes. Save or close it, then run poche again."
+                end if
+            end repeat
             open target_file
         end tell
     end timeout
@@ -1934,7 +1945,7 @@ def apply_poche(
         with contextlib.suppress(FileNotFoundError):
             os.unlink(f)
 
-    # 1. Open source clean
+    # 1. Open source
     _osascript_open(src)
     time.sleep(2)
 

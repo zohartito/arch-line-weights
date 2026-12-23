@@ -700,18 +700,21 @@ def apply(
     if output is None:
         output = src.with_name(f"{src.stem} HIERARCHY{src.suffix}")
 
-    result = apply_to_file(
-        str(src),
-        str(output),
-        mapping,
-        default_width=default_width,
-        strip_pieceinfo=not keep_pieceinfo,
-        rgb_to_linetype=rgb_to_linetype,
-        layer_weight_resolver=layer_weight_resolver,
-        layer_color_resolver=layer_color_resolver,
-        layer_solid_line_resolver=layer_solid_line_resolver,
-        layer_tone_resolver=layer_tone_resolver,
-    )
+    try:
+        result = apply_to_file(
+            str(src),
+            str(output),
+            mapping,
+            default_width=default_width,
+            strip_pieceinfo=not keep_pieceinfo,
+            rgb_to_linetype=rgb_to_linetype,
+            layer_weight_resolver=layer_weight_resolver,
+            layer_color_resolver=layer_color_resolver,
+            layer_solid_line_resolver=layer_solid_line_resolver,
+            layer_tone_resolver=layer_tone_resolver,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     click.echo("", err=True)
     click.echo(

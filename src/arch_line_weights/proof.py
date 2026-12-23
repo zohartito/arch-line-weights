@@ -26,7 +26,7 @@ VALID_REPORT_STATUSES = VALID_FIXTURE_STATUSES | {"fail"}
 VALID_RENDERED_VIEW_KINDS = {"full_board", "cut_mass_closeup", "openings_closeup", "detail_closeup"}
 _CLOSEUP_RENDERED_VIEW_KINDS = {"cut_mass_closeup", "openings_closeup", "detail_closeup"}
 _LOCAL_PATH_RE = re.compile(
-    r"(?i)(?:file://)?(?:/Users/|/private/|/var/folders/|/tmp/|/Volumes/|[A-Z]:\\|\\\\)"
+    r"(?i)(?:file://)?(?:/Users/|/home/|/private/|/var/folders/|/tmp/|/Volumes/|[A-Z]:\\|\\\\)"
 )
 _PUBLIC_ACCEPTANCE_REVIEWERS = {"W5", "W7"}
 W5_W7_HANDOFF_JSON_NAME = "W5-W7-ACCEPTANCE-HANDOFF.json"

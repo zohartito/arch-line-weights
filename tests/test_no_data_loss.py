@@ -1,0 +1,95 @@
+"""Regression tests for commands that lost or leaked a user's work (ZOH-682)."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from unittest.mock import patch
+
+import pikepdf
+import pytest
+from click.testing import CliRunner
+
+from arch_line_weights.apply import apply_to_file
+from arch_line_weights.cli import cli
+from arch_line_weights.poche import _osascript_open
+from arch_line_weights.proof import _LOCAL_PATH_RE as PROOF_PATH_RE
+from arch_line_weights.visual_check import build_visual_check_summary
+
+
+def _open_script() -> str:
+    with patch("subprocess.run") as run:
+        _osascript_open("/tmp/section.ai")
+    return run.call_args.args[0][2]
+
+
+def test_poche_never_closes_a_drawing() -> None:
+    assert not re.search(r"^\s*close\b", _open_script(), re.MULTILINE)
+
+
+def test_poche_stops_when_its_own_drawing_has_unsaved_changes() -> None:
+    script = _open_script()
+    check = script.index("modified of")
+    assert check < script.index("error ") < script.index("open target_file")
+
+
+@pytest.mark.skipif(shutil.which("osacompile") is None, reason="AppleScript compiler is macOS only")
+def test_poche_open_script_is_valid_applescript(tmp_path) -> None:
+    # Swap the app for one every Mac has; `modified` and `document` are standard terms.
+    script = _open_script().replace("Adobe Illustrator", "TextEdit").replace("file path of", "path of")
+    subprocess.run(["osacompile", "-o", str(tmp_path / "open.scpt"), "-e", script], check=True)
+
+
+def _drawing(path, content: bytes, *, native: bool) -> None:
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(72, 72))
+    page = pdf.pages[0]
+    page.Contents = pdf.make_stream(content)
+    if native:
+        private = pikepdf.Dictionary({"/NumBlock": 1, "/AIPrivateData1": pdf.make_stream(b"artwork")})
+        page.obj["/PieceInfo"] = pikepdf.Dictionary(
+            {"/Illustrator": pikepdf.Dictionary({"/Private": private})}
+        )
+    pdf.save(path)
+
+
+def test_apply_refuses_to_strip_artwork_it_did_not_rewrite(tmp_path) -> None:
+    src, dst = tmp_path / "in.ai", tmp_path / "out.ai"
+    _drawing(src, b"", native=True)
+
+    with pytest.raises(ValueError, match="apply-saas"):
+        apply_to_file(str(src), str(dst), {(0, 0, 0): 1.0})
+
+    assert not dst.exists()
+
+
+def test_apply_still_rewrites_an_illustrator_file_with_page_strokes(tmp_path) -> None:
+    src, dst = tmp_path / "in.ai", tmp_path / "out.ai"
+    _drawing(src, b"0 0 0 RG 0 0 m 10 10 l S", native=True)
+
+    result = apply_to_file(str(src), str(dst), {(0, 0, 0): 1.0})
+
+    assert result.strokes_processed == 1
+    assert dst.exists()
+
+
+@pytest.mark.parametrize("option", ["--report-json", "--jsx-path"])
+def test_layout_dry_run_refuses_to_replace_the_drawing(tmp_path, option: str) -> None:
+    src = tmp_path / "section.ai"
+    src.write_bytes(b"%PDF-1.6 drawing")
+
+    result = CliRunner().invoke(cli, ["layout-jsx", str(src), "--dry-run", option, str(src)])
+
+    assert result.exit_code != 0
+    assert "must differ" in result.output
+    assert src.read_bytes() == b"%PDF-1.6 drawing"
+
+
+def test_home_folder_paths_are_private() -> None:
+    summary = build_visual_check_summary("a.ai", notes=("Opened /home/someone/studio/section.ai today.",))
+    assert "/home/" not in json.dumps(summary)
+    with pytest.raises(ValueError, match="local/private path"):
+        build_visual_check_summary("a.ai", notes=("Saved in /home/someone/studio",))
+    assert PROOF_PATH_RE.search("/home/someone/studio/section.ai")
