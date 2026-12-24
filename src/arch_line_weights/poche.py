@@ -1418,6 +1418,7 @@ def polygonize_dump(
     *,
     use_alpha_shape: bool = True,
     bridge_strategy: str | None = None,
+    llm_external_consent: bool = False,
 ) -> PocheReport:
     """Load a JSON dump from `dump_cut_geometry.jsx`, polygonize each layer."""
     processing_disabled("poche geometry JSON processing")
@@ -1480,6 +1481,7 @@ def polygonize_dump(
             use_alpha_shape=use_alpha_shape,
             bridge_strategy=bridge_strategy,
             structural_helper_lines=_lines_from_anchors(polygonize_helper_paths),
+            llm_external_consent=llm_external_consent,
         )
         if completion_paths:
             base_polys = polys if should_inject_fill(result) else []
@@ -1904,6 +1906,7 @@ def apply_poche(
     use_alpha_shape: bool = True,
     bridge_strategy: str | None = None,
     geometry_report_path: str | None = None,
+    llm_external_consent: bool = False,
 ) -> PocheReport:
     """Run the full poché pipeline on `src`, save to `dst`.
 
@@ -1925,6 +1928,9 @@ def apply_poche(
         picks the highest yield. ``"greedy"`` preserves the v0.4 nearest-
         neighbour bridger for backwards compatibility. ``None`` consults
         ``ARCH_LW_BRIDGE_STRATEGY`` env var, then defaults.
+    llm_external_consent:
+        True only when the user asked for the LLM rung (``--llm-fallback``),
+        which sends layer names and endpoint coordinates to Anthropic.
     """
     processing_disabled("JSX poché processing")
     src = os.path.abspath(src)
@@ -1968,6 +1974,7 @@ def apply_poche(
         overrides,
         use_alpha_shape=use_alpha_shape,
         bridge_strategy=bridge_strategy,
+        llm_external_consent=llm_external_consent,
     )
     if geometry_report_path:
         from .run_report import build_poche_geometry_report

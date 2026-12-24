@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- `--llm-fallback` no longer fails silently: a missing SDK or API key, a failed model call or an unusable
+  answer now prints a one-line warning without debug mode.
+- `arch-lw poche --llm-fallback` now reaches the model. It announced the step but never passed on the user's consent.
+- `scripts/visual_judge_llm.py` says why the opt-in vision judge could not run, and leaves the model room to
+  think before it answers.
 - `poche` no longer closes other open Illustrator drawings, and stops if its own drawing has unsaved changes.
 - `apply` refuses to write an empty drawing when the artwork is only in Illustrator's private data.
 - `layout-jsx` refuses a report or script path that is the drawing itself.

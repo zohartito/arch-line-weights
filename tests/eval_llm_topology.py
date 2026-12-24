@@ -232,7 +232,7 @@ def _recovered_polygon_count(case: GoldCase, model: str | None) -> int:
     original ``lines`` with the bridges from the model's plan. ``0`` if the
     model declined (``None`` plan / empty closures) or produced no closure.
     """
-    plan = infer_closing_plan(case.layer_name, case.anchors, case.lines, model=model)
+    plan = infer_closing_plan(case.layer_name, case.anchors, case.lines, model=model, external_consent=True)
     if plan is None:
         return 0
     bridges = bridges_from_plan(plan, case.anchors)
