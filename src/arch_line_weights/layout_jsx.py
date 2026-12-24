@@ -20,7 +20,7 @@ from .apply_jsx import (
     resolve_timeout_minutes,
     run_jsx_in_illustrator,
 )
-from .safety import private_temp_directory, processing_disabled, terminal_safe
+from .safety import ensure_distinct_paths, private_temp_directory, processing_disabled, terminal_safe
 
 POINTS_PER_INCH = 72.0
 DEFAULT_OUTPUT_SUFFIX = " LAYOUT-jsx"
@@ -497,6 +497,7 @@ def _layout_via_jsx(
         assert work_dir is not None
         jsx_path = str(work_dir / "layout.jsx")
     jsx_abs = os.path.abspath(jsx_path)
+    ensure_distinct_paths(src_abs, resolved_dst, report_abs, jsx_abs)
 
     def write_rendered_jsx(*, use_open_doc: bool) -> None:
         Path(jsx_abs).parent.mkdir(parents=True, exist_ok=True)

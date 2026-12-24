@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- `poche` no longer closes other open Illustrator drawings, and stops if its own drawing has unsaved changes.
+- `apply` refuses to write an empty drawing when the artwork is only in Illustrator's private data.
+- `layout-jsx` refuses a report or script path that is the drawing itself.
+- The privacy checks catch `/home/...` paths.
 - ALW-29: format the later audit tests with the locked Ruff version so the contributor formatting check passes.
 - ALW-44: build docs with read-only permissions and publish the built artifact, including `.nojekyll`, to `gh-pages` in a separate job that does not check out or run repository code.
 
