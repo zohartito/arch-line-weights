@@ -74,7 +74,10 @@ def _warn(msg: str) -> None:
 def _png_bytes(image_path: Path) -> bytes | None:
     try:
         from PIL import Image
-
+    except Exception as exc:
+        _warn(f"could not import Pillow: {exc}")
+        return None
+    try:
         img = Image.open(image_path).convert("RGB")
     except Exception as exc:
         _warn(f"could not read image {image_path}: {exc}")

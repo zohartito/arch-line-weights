@@ -70,6 +70,15 @@ def test_missing_sdk_warns(png, opted_in, monkeypatch, capsys) -> None:
     assert "anthropic" in capsys.readouterr().err
 
 
+def test_missing_pillow_is_not_reported_as_a_bad_image(png, opted_in, monkeypatch, capsys) -> None:
+    _fake_sdk(monkeypatch, text=GOOD)
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    assert vjl.judge_render_llm(png) is None
+    err = capsys.readouterr().err
+    assert "Pillow" in err
+    assert "could not read image" not in err
+
+
 def test_missing_image_warns(tmp_path, opted_in, monkeypatch, capsys) -> None:
     _fake_sdk(monkeypatch, text=GOOD)
     assert vjl.judge_render_llm(tmp_path / "nope.png") is None

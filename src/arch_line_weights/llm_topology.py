@@ -244,13 +244,14 @@ def infer_closing_plan(
         except ImportError:
             _warn(
                 "anthropic SDK not installed; install with `pip install "
-                "arch-line-weights[llm]` to enable the LLM rescue rung"
+                "arch-line-weights[llm]` to enable the LLM rescue rung",
+                once=True,
             )
             return None
 
         api_key = os.environ.get(ANTHROPIC_API_KEY_ENV)
         if not api_key:
-            _warn(f"{ANTHROPIC_API_KEY_ENV} not set; skipping LLM rescue rung for layer {layer_name!r}")
+            _warn(f"{ANTHROPIC_API_KEY_ENV} not set; skipping the LLM rescue rung", once=True)
             return None
 
         try:
@@ -293,7 +294,7 @@ def infer_closing_plan(
         return None
 
     if not _validate_plan_schema(plan, n_anchors=len(truncated)):
-        _warn(f"LLM plan failed schema validation for {layer_name!r}: {plan!r}")
+        _warn(f"LLM plan failed schema validation for {layer_name!r}: {plan!r:.200}")
         return None
 
     _maybe_log_cost(resp, resolved_model)
@@ -513,8 +514,18 @@ def _maybe_log_cost(response: Any, model: str) -> None:
     )
 
 
-def _warn(msg: str) -> None:
-    """Tell a user who opted in that the rung could not run. Never silent."""
+_warned: set[str] = set()
+
+
+def _warn(msg: str, *, once: bool = False) -> None:
+    """Tell a user who opted in that the rung could not run. Never silent.
+
+    ``once`` is for setup problems, which would otherwise repeat for every layer.
+    """
+    if once:
+        if msg in _warned:
+            return
+        _warned.add(msg)
     print(f"[arch-lw llm] warning: {terminal_safe(msg)}", file=sys.stderr)
 
 

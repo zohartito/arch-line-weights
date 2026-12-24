@@ -23,6 +23,7 @@ def _gate_open(monkeypatch):
     for name in ("ARCH_LW_LLM_MODEL", "ANTHROPIC_API_KEY", "ARCH_LW_DEBUG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ARCH_LW_LLM_FALLBACK", "1")
+    monkeypatch.setattr(llm_topology, "_warned", set(), raising=False)
 
 
 def _infer(client=None, *, consent=True):
@@ -54,6 +55,22 @@ def test_missing_sdk_warns_without_debug(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "anthropic", None)  # makes `import anthropic` raise ImportError
     assert _infer() is None
     assert "anthropic SDK not installed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("sdk", [MagicMock(), None], ids=["no-key", "no-sdk"])
+def test_setup_problem_warns_once_not_per_layer(monkeypatch, capsys, sdk):
+    monkeypatch.setitem(sys.modules, "anthropic", sdk)
+    for layer in ("A", "B", "C"):
+        infer_closing_plan(layer, ANCHORS, [], external_consent=True)
+    assert capsys.readouterr().err.count("warning") == 1
+
+
+def test_invalid_plan_warning_is_short(capsys):
+    client = MagicMock()
+    plan = {"closures": [[0, 1]], "confidence": 1.5, "rationale": "x" * 5000}
+    client.messages.create.return_value = {"content": [{"type": "tool_use", "input": plan}]}
+    assert _infer(client) is None
+    assert len(capsys.readouterr().err) < 500
 
 
 @pytest.mark.parametrize(
