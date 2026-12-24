@@ -1842,14 +1842,14 @@ def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
     """
     applescript = f"""on run argv
     set target_file to POSIX file (item 1 of argv)
+    set own_files to {{}}
+    repeat with own_path in argv
+        set end of own_files to (POSIX file (contents of own_path)) as text
+    end repeat
     with timeout of {timeout} seconds
         tell application "Adobe Illustrator"
             activate
-            set own_files to {{}}
-            repeat with own_path in argv
-                set end of own_files to (POSIX file (contents of own_path)) as text
-            end repeat
-            repeat with closing in {{false, true}}
+            repeat with round_number from 1 to 2
                 repeat with i from (count documents) to 1 by -1
                     set open_file to ""
                     try
@@ -1857,7 +1857,7 @@ def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
                     end try
                     if own_files contains open_file then
                         if modified of document i then error "The drawing or its poche output is open in Illustrator with unsaved changes. Save or close it, then run poche again."
-                        if contents of closing then close document i saving no
+                        if round_number is 2 then close document i saving no
                     end if
                 end repeat
             end repeat

@@ -39,6 +39,13 @@ def test_poche_never_closes_someone_elses_or_unsaved_drawing() -> None:
     assert [script.index(step) for step in steps] == sorted(script.index(step) for step in steps)
 
 
+def test_poche_open_script_does_not_use_contents_inside_illustrator() -> None:
+    # Illustrator defines `contents` as a text frame's text, so AppleScript's own
+    # `contents of` fails there and poche could never open a drawing.
+    inside_illustrator = _open_script().split('tell application "Adobe Illustrator"')[1]
+    assert "contents of" not in inside_illustrator
+
+
 @pytest.mark.parametrize("option", ["--report", "--geometry-json"])
 def test_poche_refuses_a_report_path_that_is_the_drawing(tmp_path, option: str) -> None:
     src = tmp_path / "section.ai"
