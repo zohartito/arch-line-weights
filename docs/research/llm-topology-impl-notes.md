@@ -125,7 +125,7 @@ opt-in and easy to disable.
 
 DEBUG mode (`ARCH_LW_DEBUG=1`) prints the actual cost of every call
 to stderr in the form
-`[arch-lw llm] model=claude-haiku-3-5 in=1234 out=156 cache_read=512
+`[arch-lw llm] model=claude-haiku-5-5 in=1234 out=156 cache_read=512
 cache_write=0 provider_call_id=abc123`.
 
 ## Error handling philosophy
@@ -140,6 +140,10 @@ cache_write=0 provider_call_id=abc123`.
 - `client.messages.create` raised
 - Response had no parseable `tool_use` block
 - Plan failed schema validation (bad confidence, OOB indices, etc.)
+
+Once the user has opted in, every one of these except the closed gate and
+the empty anchor list prints a one-line `[arch-lw llm] warning:` to stderr,
+with or without DEBUG mode.
 
 The polygonize ladder's `try / except / pass` wrapping turns any
 unexpected exception into "skip to the next rung". The unit tests
@@ -171,8 +175,7 @@ pip install -e .[llm]
 ```
 
 When the SDK is missing AND the gate is on, the rung returns `None`
-with a one-line stderr warning in DEBUG mode (silent otherwise) — see
-`test_sdk_missing_returns_none`.
+with a one-line stderr warning — see `test_missing_sdk_warns_without_debug`.
 
 ## Expected behavior on the three stubborn cut layers
 

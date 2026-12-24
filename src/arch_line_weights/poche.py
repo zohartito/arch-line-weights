@@ -1418,6 +1418,7 @@ def polygonize_dump(
     *,
     use_alpha_shape: bool = True,
     bridge_strategy: str | None = None,
+    llm_external_consent: bool = False,
 ) -> PocheReport:
     """Load a JSON dump from `dump_cut_geometry.jsx`, polygonize each layer."""
     processing_disabled("poche geometry JSON processing")
@@ -1480,6 +1481,7 @@ def polygonize_dump(
             use_alpha_shape=use_alpha_shape,
             bridge_strategy=bridge_strategy,
             structural_helper_lines=_lines_from_anchors(polygonize_helper_paths),
+            llm_external_consent=llm_external_consent,
         )
         if completion_paths:
             base_polys = polys if should_inject_fill(result) else []
@@ -1834,20 +1836,38 @@ end run"""
     subprocess.run(["osascript", "-e", applescript, "--", jsx_path], check=True, timeout=timeout + 60)
 
 
-def _osascript_open(path: str, timeout: int = 1800) -> None:
+def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
+    """Open `path` fresh in Illustrator, leaving every other open drawing alone.
+
+    Only `path` and `own_paths` (the output of an earlier run) are closed first, and
+    only without unsaved changes. If either has some, stop before touching anything.
+    """
     applescript = f"""on run argv
     set target_file to POSIX file (item 1 of argv)
+    set own_files to {{}}
+    repeat with own_path in argv
+        set end of own_files to (POSIX file (contents of own_path)) as text
+    end repeat
     with timeout of {timeout} seconds
         tell application "Adobe Illustrator"
             activate
-            try
-                close every document saving no
-            end try
+            repeat with round_number from 1 to 2
+                repeat with i from (count documents) to 1 by -1
+                    set open_file to ""
+                    try
+                        set open_file to (file path of document i) as text
+                    end try
+                    if own_files contains open_file then
+                        if modified of document i then error "The drawing or its poche output is open in Illustrator with unsaved changes. Save or close it, then run poche again."
+                        if round_number is 2 then close document i saving no
+                    end if
+                end repeat
+            end repeat
             open target_file
         end tell
     end timeout
 end run"""
-    subprocess.run(["osascript", "-e", applescript, "--", path], check=True, timeout=timeout + 60)
+    subprocess.run(["osascript", "-e", applescript, "--", path, *own_paths], check=True, timeout=timeout + 60)
 
 
 def _hatch_lines_for_layer(
@@ -1886,6 +1906,7 @@ def apply_poche(
     use_alpha_shape: bool = True,
     bridge_strategy: str | None = None,
     geometry_report_path: str | None = None,
+    llm_external_consent: bool = False,
 ) -> PocheReport:
     """Run the full poché pipeline on `src`, save to `dst`.
 
@@ -1907,6 +1928,9 @@ def apply_poche(
         picks the highest yield. ``"greedy"`` preserves the v0.4 nearest-
         neighbour bridger for backwards compatibility. ``None`` consults
         ``ARCH_LW_BRIDGE_STRATEGY`` env var, then defaults.
+    llm_external_consent:
+        True only when the user asked for the LLM rung (``--llm-fallback``),
+        which sends layer names and endpoint coordinates to Anthropic.
     """
     processing_disabled("JSX poché processing")
     src = os.path.abspath(src)
@@ -1934,8 +1958,8 @@ def apply_poche(
         with contextlib.suppress(FileNotFoundError):
             os.unlink(f)
 
-    # 1. Open source clean
-    _osascript_open(src)
+    # 1. Open source
+    _osascript_open(src, dst)
     time.sleep(2)
 
     # 2. Dump geometry
@@ -1950,6 +1974,7 @@ def apply_poche(
         overrides,
         use_alpha_shape=use_alpha_shape,
         bridge_strategy=bridge_strategy,
+        llm_external_consent=llm_external_consent,
     )
     if geometry_report_path:
         from .run_report import build_poche_geometry_report
