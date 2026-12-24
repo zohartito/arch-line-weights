@@ -700,18 +700,21 @@ def apply(
     if output is None:
         output = src.with_name(f"{src.stem} HIERARCHY{src.suffix}")
 
-    result = apply_to_file(
-        str(src),
-        str(output),
-        mapping,
-        default_width=default_width,
-        strip_pieceinfo=not keep_pieceinfo,
-        rgb_to_linetype=rgb_to_linetype,
-        layer_weight_resolver=layer_weight_resolver,
-        layer_color_resolver=layer_color_resolver,
-        layer_solid_line_resolver=layer_solid_line_resolver,
-        layer_tone_resolver=layer_tone_resolver,
-    )
+    try:
+        result = apply_to_file(
+            str(src),
+            str(output),
+            mapping,
+            default_width=default_width,
+            strip_pieceinfo=not keep_pieceinfo,
+            rgb_to_linetype=rgb_to_linetype,
+            layer_weight_resolver=layer_weight_resolver,
+            layer_color_resolver=layer_color_resolver,
+            layer_solid_line_resolver=layer_solid_line_resolver,
+            layer_tone_resolver=layer_tone_resolver,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     click.echo("", err=True)
     click.echo(
@@ -1800,6 +1803,10 @@ def poche_cmd(
     input_diag = _require_supported_input(src, "poche")
     resolved_output = output if output else _default_poche_output_path(src)
     out = str(resolved_output)
+    try:
+        ensure_distinct_paths(src, resolved_output, report_path, geometry_json, overrides_path)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
     over = str(overrides_path) if overrides_path else None
     if source != Source.AUTO.value:
         click.echo(f"# layer-source: {source} (forced)", err=True)

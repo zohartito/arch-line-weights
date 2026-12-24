@@ -11,6 +11,10 @@ All notable changes to this project are documented here. Format loosely follows
 - `arch-lw poche --llm-fallback` now reaches the model. It announced the step but never passed on the user's consent.
 - `scripts/visual_judge_llm.py` says why the opt-in vision judge could not run, and leaves the model room to
   think before it answers.
+- `poche` no longer closes other open Illustrator drawings, and stops if its own drawing has unsaved changes.
+- `apply` refuses to write an empty drawing when the artwork is only in Illustrator's private data.
+- `layout-jsx` refuses a report or script path that is the drawing itself.
+- The privacy checks catch `/home/...` paths.
 - ALW-29: format the later audit tests with the locked Ruff version so the contributor formatting check passes.
 - ALW-44: build docs with read-only permissions and publish the built artifact, including `.nojekyll`, to `gh-pages` in a separate job that does not check out or run repository code.
 

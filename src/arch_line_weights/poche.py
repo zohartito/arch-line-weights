@@ -1836,20 +1836,38 @@ end run"""
     subprocess.run(["osascript", "-e", applescript, "--", jsx_path], check=True, timeout=timeout + 60)
 
 
-def _osascript_open(path: str, timeout: int = 1800) -> None:
+def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
+    """Open `path` fresh in Illustrator, leaving every other open drawing alone.
+
+    Only `path` and `own_paths` (the output of an earlier run) are closed first, and
+    only without unsaved changes. If either has some, stop before touching anything.
+    """
     applescript = f"""on run argv
     set target_file to POSIX file (item 1 of argv)
+    set own_files to {{}}
+    repeat with own_path in argv
+        set end of own_files to (POSIX file (contents of own_path)) as text
+    end repeat
     with timeout of {timeout} seconds
         tell application "Adobe Illustrator"
             activate
-            try
-                close every document saving no
-            end try
+            repeat with round_number from 1 to 2
+                repeat with i from (count documents) to 1 by -1
+                    set open_file to ""
+                    try
+                        set open_file to (file path of document i) as text
+                    end try
+                    if own_files contains open_file then
+                        if modified of document i then error "The drawing or its poche output is open in Illustrator with unsaved changes. Save or close it, then run poche again."
+                        if round_number is 2 then close document i saving no
+                    end if
+                end repeat
+            end repeat
             open target_file
         end tell
     end timeout
 end run"""
-    subprocess.run(["osascript", "-e", applescript, "--", path], check=True, timeout=timeout + 60)
+    subprocess.run(["osascript", "-e", applescript, "--", path, *own_paths], check=True, timeout=timeout + 60)
 
 
 def _hatch_lines_for_layer(
@@ -1940,8 +1958,8 @@ def apply_poche(
         with contextlib.suppress(FileNotFoundError):
             os.unlink(f)
 
-    # 1. Open source clean
-    _osascript_open(src)
+    # 1. Open source
+    _osascript_open(src, dst)
     time.sleep(2)
 
     # 2. Dump geometry

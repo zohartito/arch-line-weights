@@ -68,7 +68,7 @@ STAGE_STATUSES = {"not_run", "running", "passed", "needs_review", "failed", "no_
 TERMINAL_BAD_STATUSES = {"failed", "no_go"}
 
 _LOCAL_PATH_RE = re.compile(
-    r"(/Users/|/private/|/var/folders/|/tmp/|[A-Za-z]:\\|\\\\|file://)",
+    r"(/Users/|/home/|/private/|/var/folders/|/tmp/|/Volumes/|[A-Za-z]:\\|\\\\|file://)",
     re.IGNORECASE,
 )
 

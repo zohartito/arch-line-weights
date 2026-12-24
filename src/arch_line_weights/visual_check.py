@@ -11,11 +11,11 @@ from typing import Any
 VALID_VISUAL_CHECK_STATUSES = ("needs_review", "accepted", "rejected", "blocked")
 
 _LOCAL_PATH_RE = re.compile(
-    r"(?i)(?:file://)?(?:/Users/|/private/|/var/folders/|/tmp/|/Volumes/|[A-Z]:\\|\\\\)"
+    r"(?i)(?:file://)?(?:/Users/|/home/|/private/|/var/folders/|/tmp/|/Volumes/|[A-Z]:\\|\\\\)"
 )
 _LOCAL_PATH_WITH_EXT_RE = re.compile(
     r"(?i)(?:file://)?(?:"
-    r"/(?:Users|private|var/folders|tmp|Volumes)/[^\n\r]*?"
+    r"/(?:Users|home|private|var/folders|tmp|Volumes)/[^\n\r]*?"
     r"|[A-Z]:\\[^\n\r]*?"
     r"|\\\\[^\n\r]*?"
     r")\.(?:ai|pdf|png|jpg|jpeg|json|md|txt|yml|yaml)"

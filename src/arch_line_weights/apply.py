@@ -130,6 +130,13 @@ def apply_to_file(
                 "marked-content OCG layer bindings were present but unresolved; using color/default stroke mapping",
             )
 
+    if result.pieceinfo_stripped and result.strokes_processed == 0:
+        pdf.close()
+        raise ValueError(
+            "no strokes found in the page content: this drawing's artwork is only in Illustrator's private data, "
+            "which apply would remove. Nothing was written; use `arch-lw apply-saas` or `arch-lw apply-jsx`"
+        )
+
     pdf.save(dst)
     result.output_size = os.path.getsize(dst)
     return result
