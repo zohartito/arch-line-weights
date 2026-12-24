@@ -1,13 +1,16 @@
 # Watch dependencies for the untrusted-input surface called out in SECURITY.md
 # (pypdf/pikepdf/shapely/Pillow/etc.) plus the GitHub Actions we run.
 version: 2
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: "monthly"
 updates:
   - package-ecosystem: "pip"
     directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
