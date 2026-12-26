@@ -33,6 +33,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import textwrap
 import time
 import warnings
@@ -50,7 +51,7 @@ from .bridge import infer_bridges, infer_bridges_best
 from .hatch import hatch_polygon, material_for_layer
 from .input_format import raise_if_unsupported
 from .layer_classify import CUT_MARKERS, POCHE_SKIP_TOKENS, is_cut_marker_name, is_poche_skip_material
-from .safety import processing_disabled
+from .safety import ensure_distinct_paths, processing_disabled
 
 _log = logging.getLogger(__name__)
 
@@ -1655,7 +1656,9 @@ APPLY_JSX_TEMPLATE = r"""#target illustrator
     var OUTPUT = __OUTPUT__;
     var REPORT = __REPORT__;
 
-    try { app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS; } catch (e) {}
+    var oldInteraction = app.userInteractionLevel;
+    try {
+    app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
 
     function writeFile(p, s) { var f = new File(p); f.encoding = "UTF-8"; f.open("w"); f.write(s); f.close(); }
 
@@ -1759,6 +1762,9 @@ __POLYGONS_BAKED__
     for (var i = 0; i < perLayer.length; i++) rep += "  " + perLayer[i] + "\n";
     rep += "saved as: " + OUTPUT + "\n";
     writeFile(REPORT, rep);
+    } finally {
+        app.userInteractionLevel = oldInteraction;
+    }
 })();
 """
 
@@ -1828,7 +1834,7 @@ def _osascript_run_jsx(jsx_path: str, timeout: int = 1800) -> None:
     applescript = f"""on run argv
     set jsx_file to POSIX file (item 1 of argv)
     with timeout of {timeout} seconds
-        tell application "Adobe Illustrator"
+        tell application id "com.adobe.illustrator"
             do javascript (read jsx_file as «class utf8»)
         end tell
     end timeout
@@ -1849,7 +1855,7 @@ def _osascript_open(path: str, *own_paths: str, timeout: int = 1800) -> None:
         set end of own_files to (POSIX file (contents of own_path)) as text
     end repeat
     with timeout of {timeout} seconds
-        tell application "Adobe Illustrator"
+        tell application id "com.adobe.illustrator"
             activate
             repeat with round_number from 1 to 2
                 repeat with i from (count documents) to 1 by -1
@@ -1893,6 +1899,14 @@ def _hatch_lines_for_layer(
             except Exception:
                 continue
     return out_lines
+
+
+def _output_stamp(path: str) -> tuple[int, ...] | None:
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def apply_poche(
@@ -1949,71 +1963,79 @@ def apply_poche(
             raise ValueError("poche overrides JSON must be an object")
         overrides = loaded_overrides
 
-    geom_json = os.path.join(workdir, "arch_lw_cut_geometry.json")
-    dump_jsx = os.path.join(workdir, "arch_lw_dump.jsx")
-    apply_jsx = os.path.join(workdir, "arch_lw_apply_poche.jsx")
-    report_txt = os.path.join(workdir, "arch_lw_poche_report.txt")
+    ensure_distinct_paths(src, dst, overrides_path, geometry_report_path)
+    # A second operation must never unlink or execute another run's artifacts.
+    with tempfile.TemporaryDirectory(dir=workdir, prefix="arch-lw-poche-") as run_dir:
+        geom_json = os.path.join(run_dir, "arch_lw_cut_geometry.json")
+        dump_jsx = os.path.join(run_dir, "arch_lw_dump.jsx")
+        apply_jsx = os.path.join(run_dir, "arch_lw_apply_poche.jsx")
+        report_txt = os.path.join(run_dir, "arch_lw_poche_report.txt")
 
-    for f in (geom_json, dump_jsx, apply_jsx, report_txt):
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(f)
+        # 1. Open source
+        _osascript_open(src, dst)
+        time.sleep(2)
 
-    # 1. Open source
-    _osascript_open(src, dst)
-    time.sleep(2)
+        # 2. Dump geometry
+        Path(dump_jsx).write_text(render_dump_jsx(src, geom_json))
+        _osascript_run_jsx(dump_jsx)
+        if not os.path.exists(geom_json):
+            raise RuntimeError(f"dump JSX produced no geometry at {geom_json}")
 
-    # 2. Dump geometry
-    Path(dump_jsx).write_text(render_dump_jsx(src, geom_json))
-    _osascript_run_jsx(dump_jsx)
-    if not os.path.exists(geom_json):
-        raise RuntimeError(f"dump JSX produced no geometry at {geom_json}")
-
-    # 3. Polygonize
-    report = polygonize_dump(
-        geom_json,
-        overrides,
-        use_alpha_shape=use_alpha_shape,
-        bridge_strategy=bridge_strategy,
-        llm_external_consent=llm_external_consent,
-    )
-    if geometry_report_path:
-        from .run_report import build_poche_geometry_report
-
-        paths_by_layer = _load_json_file_under_limit(geom_json)
-        if not isinstance(paths_by_layer, dict):
-            raise ValueError("poche geometry JSON must be an object")
-        geometry_report = build_poche_geometry_report(
-            source={
-                "style": style,
-                "scale": scale,
-                "bridge_strategy": _resolve_bridge_strategy(bridge_strategy),
-                "min_inject_confidence": _env_float(
-                    _POCHE_MIN_INJECT_CONFIDENCE_ENV,
-                    _DEFAULT_POCHE_MIN_INJECT_CONFIDENCE,
-                ),
-            },
-            paths_by_layer=paths_by_layer,
-            poche_report=report,
-            redact_layer_names=True,
+        # 3. Polygonize
+        report = polygonize_dump(
+            geom_json,
+            overrides,
+            use_alpha_shape=use_alpha_shape,
+            bridge_strategy=bridge_strategy,
+            llm_external_consent=llm_external_consent,
         )
-        geometry_path = Path(geometry_report_path)
-        geometry_path.parent.mkdir(parents=True, exist_ok=True)
-        geometry_path.write_text(json.dumps(geometry_report, indent=2, sort_keys=True) + "\n")
+        if geometry_report_path:
+            from .run_report import build_poche_geometry_report
 
-    # 4a. Optional: generate per-material hatch geometry on top of the fills
-    hatch_geometry: dict[str, list[list[list[float]]]] = {}
-    if style == "material" and report.polygons:
-        for layer_name, polys in report.polygons.items():
-            hatch_lines = _hatch_lines_for_layer(layer_name, polys, scale)
-            if hatch_lines:
-                hatch_geometry[layer_name] = hatch_lines
+            paths_by_layer = _load_json_file_under_limit(geom_json)
+            if not isinstance(paths_by_layer, dict):
+                raise ValueError("poche geometry JSON must be an object")
+            geometry_report = build_poche_geometry_report(
+                source={
+                    "style": style,
+                    "scale": scale,
+                    "bridge_strategy": _resolve_bridge_strategy(bridge_strategy),
+                    "min_inject_confidence": _env_float(
+                        _POCHE_MIN_INJECT_CONFIDENCE_ENV,
+                        _DEFAULT_POCHE_MIN_INJECT_CONFIDENCE,
+                    ),
+                },
+                paths_by_layer=paths_by_layer,
+                poche_report=report,
+                redact_layer_names=True,
+            )
+            geometry_path = Path(geometry_report_path)
+            geometry_path.parent.mkdir(parents=True, exist_ok=True)
+            geometry_path.write_text(json.dumps(geometry_report, indent=2, sort_keys=True) + "\n")
 
-    # 4b. Build apply JSX
-    Path(apply_jsx).write_text(render_apply_jsx(src, dst, report_txt, report.polygons, hatch_geometry))
+        # 4a. Optional: generate per-material hatch geometry on top of the fills
+        hatch_geometry: dict[str, list[list[list[float]]]] = {}
+        if style == "material" and report.polygons:
+            for layer_name, polys in report.polygons.items():
+                hatch_lines = _hatch_lines_for_layer(layer_name, polys, scale)
+                if hatch_lines:
+                    hatch_geometry[layer_name] = hatch_lines
 
-    # 5. Apply
-    _osascript_run_jsx(apply_jsx)
-    if not os.path.exists(report_txt):
-        raise RuntimeError(f"apply JSX produced no report at {report_txt}")
+        # 4b. Build apply JSX
+        Path(apply_jsx).write_text(render_apply_jsx(src, dst, report_txt, report.polygons, hatch_geometry))
 
-    return report
+        # 5. Apply
+        before_save = _output_stamp(dst)
+        _osascript_run_jsx(apply_jsx)
+        if not os.path.exists(report_txt):
+            raise RuntimeError(f"apply JSX produced no report at {report_txt}")
+
+        receipt = Path(report_txt).read_text(encoding="utf-8-sig")
+        if (
+            not receipt.startswith("POCHE DONE")
+            or not Path(dst).is_file()
+            or not Path(dst).stat().st_size
+            or _output_stamp(dst) == before_save
+        ):
+            raise RuntimeError("Illustrator did not confirm saving the poché drawing")
+        return report
